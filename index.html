@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智慧農場 AI 實驗室 5.5 - 全功能修復版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --emerald: #10b981;
+            --blue: #3b82f6;
+            --bg-dark: #0f172a;
+        }
+        body { background-color: var(--bg-dark); color: #f8fafc; font-family: 'Inter', system-ui, sans-serif; overflow-x: hidden; }
+        .glass-panel { background: rgba(30, 41, 59, 0.6); backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.08); }
+        
+        /* 設備運作特效 */
+        .water-drop {
+            position: absolute;
+            background: #60a5fa;
+            width: 2px;
+            height: 12px;
+            border-radius: 4px;
+            animation: rain-fall 0.6s linear infinite;
+        }
+        @keyframes rain-fall {
+            0% { transform: translateY(-50px); opacity: 0; }
+            50% { opacity: 0.6; }
+            100% { transform: translateY(300px); opacity: 0; }
+        }
+
+        .plant-visual { transition: all 1.2s cubic-bezier(0.4, 0, 0.2, 1); filter: drop-shadow(0 0 10px rgba(16, 185, 129, 0.3)); }
+        canvas { touch-action: none; background: white; border-radius: 1rem; cursor: crosshair; }
+        .nav-btn-active { border-color: var(--emerald); background: rgba(16, 185, 129, 0.15); color: var(--emerald); }
+        
+        .light-glow { animation: pulse-glow 2s infinite alternate; }
+        @keyframes pulse-glow {
+            from { background-color: rgba(253, 224, 71, 0); }
+            to { background-color: rgba(253, 224, 71, 0.15); }
+        }
+        
+        .status-pulse { animation: pulse-red 1s infinite; }
+        @keyframes pulse-red {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+
+        /* 載入動畫 */
+        .loader-dots span {
+            animation: blink 1.4s infinite both;
+        }
+        .loader-dots span:nth-child(2) { animation-delay: .2s; }
+        .loader-dots span:nth-child(3) { animation-delay: .4s; }
+        @keyframes blink {
+            0% { opacity: .2; }
+            20% { opacity: 1; }
+            100% { opacity: .2; }
+        }
+    </style>
+</head>
+<body class="min-h-screen py-6 px-4 md:px-12">
+
+    <div id="main-container" class="max-w-7xl mx-auto">
+        <!-- 頂部欄 -->
+        <header class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 border-b border-slate-800 pb-6 gap-4">
+            <div>
+                <h1 class="text-4xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-blue-500">AI SMART FARM <span class="text-slate-600 text-2xl">5.5</span></h1>
+                <p id="t-subtitle" class="text-slate-400 mt-1 font-medium italic">支援自定義 API Key 與智能感知渲染</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-4">
+                <div class="flex flex-col gap-1">
+                    <label class="text-[10px] text-slate-500 font-bold uppercase">Gemini API Key</label>
+                    <input type="password" id="api-key-input" class="bg-slate-900 border border-slate-700 px-3 py-1.5 rounded text-xs text-emerald-400 focus:outline-none focus:border-emerald-500 w-48" placeholder="輸入 API Key 以啟用 AI 功能">
+                </div>
+                <div class="flex bg-slate-800 rounded-lg p-1 h-fit mt-4">
+                    <button onclick="setLang('zh')" id="lang-zh" class="px-3 py-1 rounded-md text-xs font-bold transition-all bg-emerald-600 text-white">ZH</button>
+                    <button onclick="setLang('en')" id="lang-en" class="px-3 py-1 rounded-md text-xs font-bold transition-all text-slate-400">EN</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- 導覽導覽 -->
+        <nav class="flex flex-wrap justify-center gap-4 mb-10">
+            <button onclick="goTo(1)" id="n-1" class="nav-btn-active px-6 py-3 rounded-full font-bold text-sm transition-all border border-slate-700 shadow-lg">1. <span id="t-n1">手繪與 AI 渲染</span></button>
+            <button onclick="goTo(2)" id="n-2" class="px-6 py-3 rounded-full font-bold text-sm transition-all border border-slate-700 text-slate-500">2. <span id="t-n2">核心感測邏輯</span></button>
+            <button onclick="goTo(3)" id="n-3" class="px-6 py-3 rounded-full font-bold text-sm transition-all border border-slate-700 text-slate-500">3. <span id="t-n3">模擬生長監測</span></button>
+        </nav>
+
+        <!-- 主面板 -->
+        <div class="glass-panel rounded-[2.5rem] p-8 min-h-[700px] shadow-2xl relative overflow-hidden">
+            
+            <!-- 第一步：AI 繪圖 -->
+            <section id="pane-1" class="grid grid-cols-1 lg:grid-cols-2 gap-12">
+                <div class="space-y-6">
+                    <div class="flex justify-between items-center">
+                        <h2 class="text-2xl font-bold flex items-center gap-3">
+                            <span class="bg-emerald-500 text-white w-8 h-8 rounded-lg flex items-center justify-center text-sm">01</span>
+                            <span id="t-hDraw">手繪設計或文字描述</span>
+                        </h2>
+                        <div class="flex gap-2">
+                            <button onclick="undo()" class="bg-slate-800 p-2 rounded-lg text-xs hover:bg-slate-700">↩</button>
+                            <button onclick="clearCanvas()" class="bg-red-900/20 text-red-400 p-2 rounded-lg text-xs" id="t-clear">清除畫布</button>
+                        </div>
+                    </div>
+                    <div class="relative group">
+                        <canvas id="sketchPad" class="w-full h-[380px] shadow-2xl border-4 border-slate-800"></canvas>
+                        <input type="color" id="p-color" value="#10b981" class="absolute bottom-4 right-4 w-10 h-10 bg-transparent cursor-pointer">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-bold text-slate-500 uppercase tracking-widest" id="t-promptLabel">AI 渲染關鍵字 (可單獨填寫)</label>
+                        <input type="text" id="prompt-input" class="w-full bg-slate-900 border border-slate-700 p-4 rounded-xl text-sm focus:border-emerald-500 outline-none" placeholder="例如：現代化透明溫室、發光水耕槽、自動化機器人...">
+                    </div>
+                    <button onclick="startAI()" id="btn-ai" class="w-full bg-emerald-600 hover:bg-emerald-500 py-4 rounded-2xl font-black text-white transition-all flex items-center justify-center gap-3">
+                        <span id="t-genBtn">✨ 開始 AI 真實渲染</span>
+                    </button>
+                </div>
+
+                <div class="space-y-6 text-center lg:text-left">
+                    <h2 class="text-2xl font-bold text-slate-500 italic" id="t-hPreview">渲染結果預覽</h2>
+                    <div id="ai-container" class="w-full h-[460px] bg-slate-950 rounded-[2rem] border-2 border-dashed border-slate-800 flex flex-col items-center justify-center relative overflow-hidden">
+                        <!-- 載入中 -->
+                        <div id="ai-loading" class="hidden flex flex-col items-center gap-4 z-20">
+                            <div class="w-16 h-16 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+                            <div class="text-emerald-400 text-sm font-mono tracking-widest uppercase">
+                                <span id="t-aiProc">處理中</span><span class="loader-dots"><span>.</span><span>.</span><span>.</span></span>
+                            </div>
+                        </div>
+                        <img id="ai-img" class="hidden w-full h-full object-cover">
+                        <div id="ai-msg" class="text-center px-10 text-slate-600 space-y-4">
+                            <span class="text-5xl">🖼️</span>
+                            <p id="t-aiMsg" class="text-xs">您可以單獨手繪、單獨輸入文字，或兩者結合來生成您的農場。</p>
+                        </div>
+                    </div>
+                    <div class="flex justify-end">
+                        <button id="next-to-2" disabled onclick="goTo(2)" class="px-8 py-3 bg-slate-800 text-slate-600 rounded-xl font-bold cursor-not-allowed">
+                            <span id="t-next1">下一步</span> →
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 第二步：感測邏輯 -->
+            <section id="pane-2" class="hidden space-y-10">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-10">
+                    <div class="space-y-6">
+                        <h2 class="text-2xl font-bold text-blue-400" id="t-hSensor">02. 選擇核心感測器</h2>
+                        <div class="space-y-4">
+                            <div id="opt-soil" class="p-5 rounded-2xl border border-slate-700 bg-slate-800/40 cursor-pointer transition-all" onclick="selectSensor('soil')">
+                                <div class="font-bold text-lg" id="t-sSoil">土壤濕度感測器</div>
+                                <div class="text-[10px] text-slate-500">Soil Moisture Sensor (Capacitive)</div>
+                            </div>
+                            <div id="opt-light" class="p-5 rounded-2xl border border-slate-700 bg-slate-800/40 cursor-pointer transition-all" onclick="selectSensor('light')">
+                                <div class="font-bold text-lg" id="t-sLight">光照強度感測器</div>
+                                <div class="text-[10px] text-slate-500">LDR / Lux Meter Sensor</div>
+                            </div>
+                            <div id="opt-co2" class="p-5 rounded-2xl border border-slate-700 bg-slate-800/40 cursor-pointer transition-all" onclick="selectSensor('co2')">
+                                <div class="font-bold text-lg" id="t-sCO2">二氧化碳感測器</div>
+                                <div class="text-[10px] text-slate-500">NDIR CO2 Gas Sensor</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="md:col-span-2 space-y-8">
+                        <h2 class="text-2xl font-bold" id="t-hLogic">撰寫自動化控制邏輯 (遲滯模式)</h2>
+                        <div class="space-y-4">
+                            <div class="bg-emerald-500/10 border-l-4 border-emerald-500 p-6 rounded-r-2xl flex flex-wrap items-center gap-4">
+                                <span class="italic font-black text-emerald-500 uppercase text-[10px] w-24">Activation</span>
+                                <span id="t-lWhen">當</span>「<span id="logic-sensor-label" class="text-white font-bold">土壤濕度</span>」<span id="t-lBelow">低於</span>
+                                <input type="number" id="l-val" value="40" class="w-20 bg-slate-950 border border-emerald-500/30 p-2 rounded-lg text-center text-emerald-400 font-black">
+                                <span id="logic-unit-label" class="text-slate-500 font-bold">%</span>
+                            </div>
+                            <div class="bg-blue-500/10 border-l-4 border-blue-500 p-6 rounded-r-2xl ml-0 md:ml-8 flex flex-wrap items-center gap-4">
+                                <span class="italic font-black text-blue-500 uppercase text-[10px] w-24">Control</span>
+                                <span id="t-lThen">開啟</span>
+                                <select id="l-then" class="bg-slate-950 border border-blue-500/30 p-2 rounded-xl text-blue-400 font-bold outline-none text-sm min-w-[150px]"></select>
+                                <span id="t-lUntil">直到回升至理想值</span>
+                                <span id="ideal-val-display" class="bg-slate-950 px-3 py-1 rounded text-emerald-400 font-bold">65%</span>
+                            </div>
+                            <div class="bg-slate-500/10 border-l-4 border-slate-500 p-6 rounded-r-2xl flex flex-wrap items-center gap-4">
+                                <span class="italic font-black text-slate-500 uppercase text-[10px] w-24">Idle State</span>
+                                <span id="t-lElse">否則</span>
+                                <select id="l-else" class="flex-1 bg-slate-950 border border-slate-800 p-2 rounded-xl text-slate-400 font-bold outline-none text-sm"></select>
+                            </div>
+                        </div>
+                        <div class="p-4 bg-emerald-900/10 border border-emerald-500/20 rounded-xl flex gap-3">
+                            <p id="t-logicTip" class="text-xs text-emerald-300/80">系統現在採用 Hysteresis 控制模式，防止設備在臨界點反覆啟閉。</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex justify-between items-center pt-8 border-t border-slate-800">
+                    <button onclick="goTo(1)" class="text-slate-500 hover:text-white" id="t-back1">← 返回</button>
+                    <button onclick="goTo(3)" class="bg-blue-600 hover:bg-blue-500 text-white px-10 py-4 rounded-xl font-black transition-all shadow-xl" id="t-next2">部署並模擬 →</button>
+                </div>
+            </section>
+
+            <!-- 第三步：數據模擬 -->
+            <section id="pane-3" class="hidden space-y-8">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-10">
+                    <div class="space-y-6">
+                        <div class="flex justify-between items-center">
+                            <h2 class="text-2xl font-bold text-blue-400" id="t-hSim">03. 生長監測模擬</h2>
+                            <div class="flex gap-2">
+                                <div id="device-status-lamp" class="hidden px-3 py-1 rounded-full text-[10px] bg-red-900/40 text-red-400 border border-red-500/50 uppercase font-black status-pulse">DEVICE ACTIVE</div>
+                                <div id="sim-status-tag" class="px-3 py-1 rounded-full text-[10px] border border-slate-700 uppercase font-mono text-slate-500">STANDBY</div>
+                            </div>
+                        </div>
+
+                        <div id="sim-view" class="relative aspect-video rounded-[2rem] bg-slate-950 border-4 border-slate-800 overflow-hidden">
+                            <img id="sim-bg" class="absolute inset-0 w-full h-full object-cover opacity-40">
+                            <div id="fx-rain" class="hidden absolute inset-0 z-30 pointer-events-none"></div>
+                            <div id="fx-glow" class="hidden absolute inset-0 z-20 pointer-events-none light-glow"></div>
+
+                            <div class="absolute inset-0 z-40 flex items-end justify-center pb-12">
+                                <div id="plant-box" class="relative w-40 h-60 flex flex-col items-center justify-end">
+                                    <div id="health-label" class="mb-4 px-4 py-1.5 rounded-full text-[10px] font-black bg-slate-900/90 border border-slate-700 text-emerald-400 transition-all backdrop-blur-sm">健康度: 100%</div>
+                                    <svg viewBox="0 0 100 120" class="w-full h-full plant-visual">
+                                        <g id="plant-svg-g">
+                                            <path id="st-stem" d="M50,120 Q50,100 50,85" fill="none" stroke="#4ade80" stroke-width="6" stroke-linecap="round"/>
+                                            <path id="st-leaf1" d="M50,110 Q30,100 20,110 Q30,120 50,110" fill="#22c55e"/>
+                                            <path id="st-leaf2" d="M50,110 Q70,100 80,110 Q70,120 50,110" fill="#22c55e"/>
+                                        </g>
+                                    </svg>
+                                </div>
+                            </div>
+
+                            <div class="absolute bottom-0 inset-x-0 p-8 bg-gradient-to-t from-black to-transparent flex justify-between items-end z-50">
+                                <div>
+                                    <p id="hud-name" class="text-[9px] text-blue-400 font-black uppercase tracking-widest">土壤濕度</p>
+                                    <div class="flex items-baseline gap-1">
+                                        <span id="hud-val" class="text-5xl font-black text-white tabular-nums">0</span>
+                                        <span id="hud-unit" class="text-xl font-bold text-slate-500">%</span>
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <p id="t-growthLabel" class="text-[10px] text-slate-500 font-bold uppercase mb-1">生長階段</p>
+                                    <p id="hud-phase" class="text-2xl font-black text-emerald-400 italic">種植中</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4">
+                            <button id="sim-btn" onclick="toggleSim()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-black py-4 rounded-2xl shadow-xl transition-all">
+                                <span id="t-startSim">啟動模擬</span>
+                            </button>
+                            <button onclick="resetSim()" class="bg-slate-800 hover:bg-slate-700 text-slate-400 py-4 rounded-2xl transition-all">
+                                <span id="t-reset">重置系統</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-4">
+                        <h2 class="text-xl font-bold text-slate-400 italic" id="t-hReport">數據診斷報告</h2>
+                        <div id="sim-report" class="bg-slate-900/80 border border-slate-800 p-8 rounded-[2rem] h-[450px] overflow-y-auto font-mono text-xs">
+                            <p id="t-reportWait" class="text-slate-600 text-center mt-20 italic">等待系統啟動...</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <!-- 自定義訊息彈窗 -->
+    <div id="custom-modal" class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-slate-900 border border-slate-700 p-8 rounded-3xl max-w-md w-full shadow-2xl">
+            <h3 id="modal-title" class="text-xl font-bold text-emerald-400 mb-2">通知</h3>
+            <p id="modal-content" class="text-slate-300 text-sm leading-relaxed mb-6"></p>
+            <button onclick="closeModal()" class="w-full bg-slate-800 hover:bg-slate-700 py-3 rounded-xl font-bold">了解</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 全域變數 ---
+        let lang = 'zh';
+        let canvas, ctx, painting = false;
+        let history = [], redoStack = [];
+        let currentS = 'soil';
+        let sensorVal = 60;
+        let isSim = false;
+        let simTimer = null;
+        let health = 100;
+        let growth = 0;
+        let audioCtx = null;
+        let isDeviceOn = false; 
+
+        // --- 翻譯字典 ---
+        const TRANSLATIONS = {
+            zh: {
+                subtitle: "支援自定義 API Key 與智能感知渲染",
+                n1: "手繪與 AI 渲染", n2: "核心感測邏輯", n3: "模擬生長監測",
+                hDraw: "手繪設計或文字描述", hPreview: "渲染結果預覽", hSensor: "02. 選擇核心感測器",
+                hLogic: "撰寫自動化控制邏輯", hSim: "03. 生長監測模擬", hReport: "數據診斷報告",
+                clear: "清除畫布", promptLabel: "AI 渲染關鍵字", genBtn: "✨ 開始 AI 真實渲染",
+                aiMsg: "您可以單獨手繪、單獨輸入文字，或兩者結合來生成您的農場。",
+                next1: "下一步", next2: "部署並模擬", back1: "← 返回",
+                sSoil: "土壤濕度感測器", sLight: "光照強度感測器", sCO2: "二氧化碳感測器",
+                lWhen: "當", lBelow: "低於", lUntil: "直到理想值", lThen: "開啟", lElse: "否則",
+                logicTip: "系統現在採用 Hysteresis 控制模式，防止設備在臨界點反覆啟閉。",
+                startSim: "啟動模擬", stopSim: "停止模擬", reset: "重置系統", reportWait: "等待系統啟動...",
+                growthLabel: "生長階段", seeding: "種植期", sprouting: "發芽期", blooming: "成熟期",
+                aiProc: "處理中", noKey: "請先在右上角輸入 Gemini API Key。"
+            },
+            en: {
+                subtitle: "Custom API Key Support & Smart Perception",
+                n1: "Sketch & AI", n2: "Control Logic", n3: "Simulation",
+                hDraw: "Sketch or Description", hPreview: "AI Reality View", hSensor: "Core Sensors",
+                hLogic: "Automation Logic", hSim: "Growth Simulation", hReport: "Data Analysis",
+                clear: "Clear", promptLabel: "AI Prompt", genBtn: "✨ Start AI Rendering",
+                aiMsg: "You can draw, type text, or do both to generate your farm.",
+                next1: "Next", next2: "Deploy & Sim", back1: "← Back",
+                sSoil: "Soil Moisture", sLight: "Light Level", sCO2: "CO2 Level",
+                lWhen: "If", lBelow: "Below", lUntil: "Until Target", lThen: "Activate", lElse: "Otherwise",
+                logicTip: "System uses Hysteresis control to prevent rapid switching at the threshold.",
+                startSim: "Start Sim", stopSim: "Stop Sim", reset: "Reset System", reportWait: "Waiting for system...",
+                growthLabel: "Growth Phase", seeding: "SEEDING", sprouting: "SPROUTING", blooming: "MATURITY",
+                aiProc: "Processing", noKey: "Please enter your Gemini API Key in the top right."
+            }
+        };
+
+        const META = {
+            soil: { zh: '土壤濕度', en: 'Soil Moisture', unit: '%', def: 60, drift: -0.15, fix: 1.1, okMin: 45, okMax: 80, target: 65, t_val: 40 },
+            light: { zh: '光照強度', en: 'Light Intensity', unit: 'Lux', def: 1500, drift: -35, fix: 220, okMin: 800, okMax: 3000, target: 1800, t_val: 800 },
+            co2: { zh: '二氧化碳', en: 'CO2 Level', unit: 'PPM', def: 500, drift: -12, fix: 65, okMin: 400, okMax: 1000, target: 750, t_val: 450 }
+        };
+
+        const LOGIC_OPS = {
+            soil: {
+                then: [{v:'mist', zh:'噴霧系統 (Mist)', en:'Mist System'}, {v:'pump', zh:'灌溉泵浦 (Pump)', en:'Water Pump'}],
+                else: [{v:'off', zh:'維持現狀 / 關閉設備', en:'Stay Normal / Off'}, {v:'alert', zh:'發送低濕度警報', en:'Send Alert'}]
+            },
+            light: {
+                then: [{v:'led', zh:'生長燈 (Grow Light)', en:'LED Grow Lights'}, {v:'skylight', zh:'開啟天窗補光', en:'Open Skylight'}],
+                else: [{v:'off', zh:'維持現狀 / 關閉設備', en:'Stay Normal / Off'}]
+            },
+            co2: {
+                then: [{v:'gas', zh:'釋放液態 CO2', en:'Release CO2 Gas'}],
+                else: [{v:'off', zh:'維持現狀 / 關閉設備', en:'Stay Normal / Off'}]
+            }
+        };
+
+        // --- 初始化 ---
+        window.onload = () => {
+            canvas = document.getElementById('sketchPad');
+            if(canvas) {
+                ctx = canvas.getContext('2d');
+                initPad();
+                canvas.addEventListener('mousedown', startP);
+                canvas.addEventListener('mousemove', drawP);
+                canvas.addEventListener('mouseup', endP);
+                canvas.addEventListener('touchstart', (e) => { e.preventDefault(); startP(e.touches[0]); });
+                canvas.addEventListener('touchmove', (e) => { e.preventDefault(); drawP(e.touches[0]); });
+                canvas.addEventListener('touchend', (e) => { e.preventDefault(); endP(); });
+            }
+            setLang('zh');
+            selectSensor('soil');
+        };
+
+        // --- 通用工具 ---
+        function showModal(title, content) {
+            document.getElementById('modal-title').innerText = title;
+            document.getElementById('modal-content').innerText = content;
+            document.getElementById('custom-modal').classList.remove('hidden');
+        }
+        function closeModal() { document.getElementById('custom-modal').classList.add('hidden'); }
+
+        function playBeep(freq = 440, duration = 0.1, type = 'sine') {
+            try {
+                if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(); osc.stop(audioCtx.currentTime + duration);
+            } catch(e) {}
+        }
+
+        function initPad() {
+            const container = canvas.parentElement;
+            canvas.width = container.offsetWidth; canvas.height = 380; 
+            ctx.fillStyle = "white"; ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.lineCap = 'round'; ctx.lineWidth = 4;
+            save();
+        }
+
+        function save() { if(history.length>10) history.shift(); history.push(canvas.toDataURL()); redoStack=[]; }
+        function undo() { if(history.length>1) { history.pop(); load(history[history.length-1]); playBeep(300); }}
+        function load(s) { let i = new Image(); i.src = s; i.onload=()=> { ctx.clearRect(0,0,canvas.width,canvas.height); ctx.drawImage(i,0,0); }}
+        function clearCanvas() { ctx.fillStyle="white"; ctx.fillRect(0,0,canvas.width,canvas.height); save(); playBeep(200, 0.2); }
+        function startP(e) { painting=true; drawP(e); }
+        function endP() { if(painting) { painting=false; ctx.beginPath(); save(); }}
+        function drawP(e) {
+            if(!painting) return;
+            const r = canvas.getBoundingClientRect();
+            ctx.strokeStyle = document.getElementById('p-color').value;
+            ctx.lineTo(e.clientX - r.left, e.clientY - r.top); ctx.stroke(); ctx.beginPath(); 
+            ctx.moveTo(e.clientX - r.left, e.clientY - r.top);
+        }
+
+        // --- AI 渲染邏輯 ---
+        async function fetchWithRetry(url, options, maxRetries = 5) {
+            let delay = 1000;
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.ok) return await response.json();
+                    if (response.status === 429) { /* Rate limit */ }
+                } catch (e) {}
+                await new Promise(resolve => setTimeout(resolve, delay));
+                delay *= 2;
+            }
+            throw new Error("無法連接 AI 伺服器，請檢查網路或 API Key。");
+        }
+
+        async function startAI() {
+            const userKey = document.getElementById('api-key-input').value.trim();
+            if(!userKey) {
+                showModal("Key Required", TRANSLATIONS[lang].noKey);
+                return;
+            }
+
+            const btn = document.getElementById('btn-ai');
+            const loader = document.getElementById('ai-loading');
+            const output = document.getElementById('ai-img');
+            const msg = document.getElementById('ai-msg');
+            const userPrompt = document.getElementById('prompt-input').value.trim();
+            
+            // 檢查畫布是否為空
+            const pixelData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+            let isCanvasBlank = true;
+            for(let i=0; i<pixelData.length; i+=4) {
+                if(pixelData[i] < 255 || pixelData[i+1] < 255 || pixelData[i+2] < 255) {
+                    isCanvasBlank = false; break;
+                }
+            }
+
+            if(isCanvasBlank && !userPrompt) {
+                showModal("提示", lang === 'zh' ? "請輸入文字或在畫布上繪圖。" : "Please enter text or draw on canvas.");
+                return;
+            }
+
+            btn.disabled = true; loader.classList.remove('hidden'); msg.classList.add('hidden'); output.classList.add('hidden');
+            playBeep(880, 0.05);
+
+            try {
+                let imageUrl = "";
+                const sketchBase64 = canvas.toDataURL('image/png').split(',')[1];
+
+                if (isCanvasBlank && userPrompt) {
+                    // 純文字模式 -> 使用 Imagen 4.0
+                    const payload = {
+                        instances: [{ prompt: `Photorealistic smart agricultural farm, ${userPrompt}, 8k, highly detailed, cinematic lighting.` }],
+                        parameters: { sampleCount: 1 }
+                    };
+                    const res = await fetchWithRetry(`https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${userKey}`, {
+                        method: 'POST', body: JSON.stringify(payload)
+                    });
+                    imageUrl = `data:image/png;base64,${res.predictions[0].bytesBase64Encoded}`;
+                } else {
+                    // 結合或純手繪模式 -> 使用 Gemini 2.5 Flash
+                    const finalPrompt = userPrompt 
+                        ? `Transform this sketch into a photorealistic farm based on this theme: ${userPrompt}. Maintain the composition.` 
+                        : `Transform this architectural sketch of a farm into a realistic high-definition photo.`;
+                    
+                    const payload = {
+                        contents: [{ parts: [{ text: finalPrompt }, { inlineData: { mimeType: "image/png", data: sketchBase64 } }] }],
+                        generationConfig: { responseModalities: ['IMAGE'] }
+                    };
+                    const res = await fetchWithRetry(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${userKey}`, {
+                        method: 'POST', body: JSON.stringify(payload)
+                    });
+                    const b64 = res.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+                    if(b64) imageUrl = `data:image/png;base64,${b64}`;
+                }
+
+                if (imageUrl) {
+                    output.src = imageUrl;
+                    output.classList.remove('hidden');
+                    document.getElementById('sim-bg').src = imageUrl;
+                    document.getElementById('next-to-2').disabled = false;
+                    document.getElementById('next-to-2').className = "px-8 py-3 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-500 transition-all shadow-lg";
+                    playBeep(1200, 0.2);
+                }
+            } catch (err) {
+                showModal("AI 發生錯誤", err.message);
+                // 失敗則用手繪當背景
+                output.src = canvas.toDataURL();
+                output.classList.remove('hidden');
+                document.getElementById('sim-bg').src = canvas.toDataURL();
+                document.getElementById('next-to-2').disabled = false;
+                document.getElementById('next-to-2').className = "px-8 py-3 bg-emerald-600 text-white rounded-xl font-bold";
+            } finally {
+                btn.disabled = false; loader.classList.add('hidden');
+            }
+        }
+
+        // --- 控制邏輯 ---
+        function selectSensor(id) {
+            currentS = id;
+            document.querySelectorAll('[id^="opt-"]').forEach(el => el.classList.remove('border-blue-400', 'bg-blue-500/10'));
+            document.getElementById(`opt-${id}`).classList.add('border-blue-400', 'bg-blue-500/10');
+            const m = META[id];
+            document.getElementById('logic-sensor-label').innerText = m[lang];
+            document.getElementById('logic-unit-label').innerText = m.unit;
+            document.getElementById('l-val').value = m.t_val;
+            document.getElementById('ideal-val-display').innerText = m.target + m.unit;
+            
+            const ops = LOGIC_OPS[id];
+            document.getElementById('l-then').innerHTML = ops.then.map(o => `<option value="${o.v}">${o[lang]}</option>`).join('');
+            document.getElementById('l-else').innerHTML = ops.else.map(o => `<option value="${o.v}">${o[lang]}</option>`).join('');
+            playBeep(660, 0.05);
+        }
+
+        function goTo(s) {
+            document.querySelectorAll('section').forEach(p => p.classList.add('hidden'));
+            document.getElementById(`pane-${s}`).classList.remove('hidden');
+            document.querySelectorAll('[id^="n-"]').forEach((b, i) => {
+                b.className = (i+1===s) ? "nav-btn-active px-6 py-3 rounded-full font-bold text-sm border shadow-lg transition-all" : "px-6 py-3 rounded-full font-bold text-sm border border-slate-700 text-slate-500 transition-all";
+            });
+            if(s===3) {
+                document.getElementById('hud-name').innerText = META[currentS][lang].toUpperCase();
+                sensorVal = META[currentS].def;
+                isDeviceOn = false;
+            }
+        }
+
+        // --- 模擬器邏輯 ---
+        function logToReport(msg, color="text-slate-400") {
+            const report = document.getElementById('sim-report');
+            const time = new Date().toLocaleTimeString();
+            const p = document.createElement('p');
+            p.className = `mb-1 ${color}`;
+            p.innerHTML = `<span class="text-slate-600">[${time}]</span> ${msg}`;
+            report.prepend(p);
+            if(report.children.length > 50) report.lastChild.remove();
+        }
+
+        function toggleSim() {
+            isSim = !isSim;
+            const btn = document.getElementById('sim-btn');
+            const tag = document.getElementById('sim-status-tag');
+            if(isSim) {
+                btn.innerText = TRANSLATIONS[lang].stopSim;
+                btn.className = "bg-red-600 hover:bg-red-500 text-white font-black py-4 rounded-2xl shadow-xl transition-all";
+                tag.innerText = "RUNNING"; tag.className = "px-3 py-1 rounded-full text-[10px] border border-emerald-500 text-emerald-500 font-black";
+                document.getElementById('t-reportWait').classList.add('hidden');
+                startSimLoop();
+                playBeep(880, 0.1);
+            } else {
+                btn.innerText = TRANSLATIONS[lang].startSim;
+                btn.className = "bg-emerald-600 hover:bg-emerald-500 text-white font-black py-4 rounded-2xl shadow-xl transition-all";
+                tag.innerText = "STANDBY"; tag.className = "px-3 py-1 rounded-full text-[10px] border border-slate-700 text-slate-500 font-mono";
+                clearInterval(simTimer);
+                playBeep(440, 0.1);
+            }
+        }
+
+        function startSimLoop() {
+            simTimer = setInterval(() => {
+                const m = META[currentS];
+                const threshold = parseFloat(document.getElementById('l-val').value);
+                
+                // 1. 環境漂移
+                sensorVal += m.drift + (Math.random() * 0.2 - 0.1);
+
+                // 2. 邏輯判定 (遲滯控制)
+                if (sensorVal < threshold) {
+                    isDeviceOn = true;
+                } else if (sensorVal >= m.target) {
+                    isDeviceOn = false;
+                }
+
+                // 3. 執行設備影響
+                if (isDeviceOn) {
+                    sensorVal += m.fix;
+                    document.getElementById('device-status-lamp').classList.remove('hidden');
+                    updateVisualEffects(true);
+                } else {
+                    document.getElementById('device-status-lamp').classList.add('hidden');
+                    updateVisualEffects(false);
+                }
+
+                // 4. 生長與健康度
+                if (sensorVal >= m.okMin && sensorVal <= m.okMax) {
+                    growth += 0.05;
+                    health = Math.min(100, health + 0.1);
+                } else {
+                    health -= 0.2;
+                }
+
+                if(health <= 0) {
+                    logToReport("CRITICAL FAILURE: CROP DIED", "text-red-500 font-bold");
+                    toggleSim();
+                }
+
+                updateUI();
+            }, 500);
+        }
+
+        function updateVisualEffects(on) {
+            const rain = document.getElementById('fx-rain');
+            const glow = document.getElementById('fx-glow');
+            if(on) {
+                if(currentS === 'soil') {
+                    rain.classList.remove('hidden');
+                    if(rain.children.length === 0) {
+                        for(let i=0; i<30; i++) {
+                            let d = document.createElement('div'); d.className = 'water-drop';
+                            d.style.left = Math.random() * 100 + '%'; d.style.animationDelay = Math.random() + 's';
+                            rain.appendChild(d);
+                        }
+                    }
+                } else if(currentS === 'light') {
+                    glow.classList.remove('hidden');
+                }
+            } else {
+                rain.classList.add('hidden');
+                glow.classList.add('hidden');
+            }
+        }
+
+        function updateUI() {
+            const m = META[currentS];
+            document.getElementById('hud-val').innerText = sensorVal.toFixed(1);
+            document.getElementById('health-label').innerText = `健康度: ${Math.floor(health)}%`;
+            document.getElementById('health-label').style.color = health < 40 ? '#ef4444' : (health < 70 ? '#fbbf24' : '#10b981');
+
+            // 生長階段
+            const phaseEl = document.getElementById('hud-phase');
+            if(growth < 10) phaseEl.innerText = TRANSLATIONS[lang].seeding;
+            else if(growth < 30) phaseEl.innerText = TRANSLATIONS[lang].sprouting;
+            else phaseEl.innerText = TRANSLATIONS[lang].blooming;
+
+            // 植物縮放
+            const scale = 0.5 + (growth / 50);
+            document.getElementById('plant-svg-g').style.transform = `scale(${Math.min(2, scale)})`;
+            document.getElementById('plant-svg-g').style.transformOrigin = "bottom center";
+
+            if(Math.random() > 0.9) {
+                logToReport(`${m[lang]} 當前為 ${sensorVal.toFixed(1)}${m.unit} | 設備: ${isDeviceOn ? 'ON' : 'OFF'}`);
+            }
+        }
+
+        function resetSim() {
+            clearInterval(simTimer);
+            isSim = false;
+            growth = 0; health = 100; sensorVal = META[currentS].def;
+            document.getElementById('sim-report').innerHTML = `<p class="text-slate-600 text-center mt-20 italic">${TRANSLATIONS[lang].reportWait}</p>`;
+            updateUI();
+            toggleSim(); // 重新開始
+        }
+
+        function setLang(l) {
+            lang = l;
+            document.getElementById('lang-zh').className = l === 'zh' ? "px-3 py-1 rounded-md text-xs font-bold transition-all bg-emerald-600 text-white" : "px-3 py-1 rounded-md text-xs font-bold transition-all text-slate-400";
+            document.getElementById('lang-en').className = l === 'en' ? "px-3 py-1 rounded-md text-xs font-bold transition-all bg-emerald-600 text-white" : "px-3 py-1 rounded-md text-xs font-bold transition-all text-slate-400";
+            
+            Object.keys(TRANSLATIONS[l]).forEach(key => {
+                const el = document.getElementById(`t-${key}`);
+                if(el) el.innerText = TRANSLATIONS[l][key];
+            });
+            selectSensor(currentS); // 更新下拉選單
+        }
+    </script>
+</body>
+</html>
